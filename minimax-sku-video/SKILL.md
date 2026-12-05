@@ -123,8 +123,12 @@ python scripts/balance_check.py --classify err.json           # 别人发来的�
 | `OTHER_CHANNEL_QUOTA` | 402 但模型是 Seedance / omni 等 | **与 minimax 无关**，别拿那个数字下结论 |
 | `UPSTREAM_BUSINESS_ERROR` | 400/502，报「来源都不支持 N 秒」「渠道错误」 | 不是钱的问题，改参数 |
 | `MODEL_NOT_CONFIGURED` | 「模型未在任何渠道中配置」 | 模型名写错，别换模型 |
+| `MODEL_UNAVAILABLE` | 模型不在平台目录 | 看目录里还剩哪几档 minimax |
+| `AUTH_ERROR` | 401，或报文明确说 key 无效 | 换 key；不是余额 |
+| `ACCESS_DENIED` | **403**（无 key 无效字样） | 不是余额（余额是 402）；看原始 message 定是密钥权限、渠道授权还是请求体——**别直接判「渠道整体故障」** |
+| `UNKNOWN` | 判不出来 | 要完整原始报文，不要转述 |
 
-退出码：`0` minimax 没毛病 / `2` 真余额不足或密钥被拒 / `1` 别的毛病。
+退出码：`0` minimax 没毛病 / `2` 真余额不足或密钥被拒 / `1` 别的毛病（含 403）。
 
 **两条红线**：本脚本只发 GET，任何参数都不发；`duration=999` 探针永久禁用——
 它按别的通道计价、还会在 flat 计费渠道上真建单。
@@ -152,7 +156,7 @@ python scripts/ref_audit.py --sku <款号>
 | `scripts/init_project.py` | 一键建项目骨架 + 装引擎 + 自检 |
 | `scripts/new_sku.py` | 一键接款：拷素材、体检、活动度、配置模板、交付目录 |
 | `scripts/ref_audit.py` | **参考体检（第 2 步，强制）**：四条参考是不是同一条、动作类型够不够、反面图有没有复制、有没有跨款共用 |
-| `scripts/balance_check.py` | **余额/可用性体检（只读，0 元）**：模型是否在线与单价、最近任务探活、把报错原文判成 8 类结论；不发任何 POST |
+| `scripts/balance_check.py` | **余额/可用性体检（只读，0 元）**：模型是否在线与单价、最近任务探活、把报错原文判成 9 类结论；不发任何 POST |
 | `scripts/skeleton.py` | 8 格骨架分镜（检测版 / 固定帧版 / 候选探针） |
 | `scripts/build_pack.py` | 四图 + 参考切片 + manifest |
 | `scripts/make_prompts.py` | 按模板渲染提示词并跑规则检查 |

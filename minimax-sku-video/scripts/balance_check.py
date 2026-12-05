@@ -59,7 +59,9 @@ VERDICT = {
     "UPSTREAM_BUSINESS_ERROR": "upstream business error (duration/channel/model), NOT a balance issue",
     "MODEL_NOT_CONFIGURED": "model name is wrong / not bound to any channel - fix the model string",
     "MODEL_UNAVAILABLE": "this minimax model is not in the platform catalog right now",
-    "AUTH_ERROR": "API key rejected - wrong key, not a balance issue",
+    "AUTH_ERROR": "API key rejected (401) - wrong key, not a balance issue",
+    "ACCESS_DENIED": "403 denied - not balance (balance is 402); needs the raw message to tell key scope vs channel vs request",
+    "NETWORK_BLOCKED": "403/502 served as HTML = proxy/WAF blocked it, not the platform API",
     "UNKNOWN": "cannot classify - paste the FULL raw response, not a summary",
 }
 
@@ -151,8 +153,23 @@ def classify(http: int | None, body, raw: str = "", model: str | None = None) ->
     if not is_minimax and MINIMAX_MARK.search(blob) and not other_vendor:
         is_minimax = True
 
-    if http in (401, 403) or AUTH_MARK.search(blob):
-        return "AUTH_ERROR", "API Key 被拒（401/403）。这是密钥问题，不是余额。"
+    if http == 401 or AUTH_MARK.search(blob):
+        return "AUTH_ERROR", "API Key 被拒（401）。这是密钥问题，不是余额。"
+    if re.search(r"<!DOCTYPE|<html|<title|Access Denied|Bad Gateway", blob, re.I):
+        return ("NETWORK_BLOCKED",
+                "报文是 HTML 拦截页（不是平台 JSON）。这是公司代理 / 防火墙 / WAF 把请求挡了，"
+                "跟余额、密钥、模型都无关。换手机热点试，或让 IT 放行 "
+                "POST https://apis.aimaxhug.cloud 与 https://base-api.aimaxhug.com。")
+    if http == 403:
+        # 403 绝不是余额：余额不足平台给的是 402。403 是「拒绝访问」，得看 message 才能定位。
+        if AUTH_MARK.search(blob):
+            return "AUTH_ERROR", "403 且报文提到 key 无效：密钥问题，不是余额。"
+        return ("ACCESS_DENIED",
+                "403 与余额无关（余额不足是 402）。403 = 拒绝访问，可能是："
+                "① 这把密钥没有该模型/该接口的权限；"
+                "② 渠道未对当前账号授权；"
+                "③ 请求体触发风控/参数被拒。"
+                "必须看原始报文里的 message 才能定，别按「渠道整体故障」处理。")
     if http == 402 or QUOTA_MARK.search(blob):
         # 402 也分是谁的钱：报文里的模型不是 minimax，就不能拿来判 minimax
         if not is_minimax and (used_model or other_vendor):
@@ -293,7 +310,7 @@ def main() -> int:
             print(f"  detail: {res['message']}")
             if res.get("model_in_payload"):
                 print(f"  model in payload: {res['model_in_payload']}")
-        # 0 = minimax 没毛病（含“这条报错其实是别家的账”）；2 = 真余额不足要充值；1 = 别的毛病
+        # 0 = minimax 没毛病（含“这条报错其实是别家的账”）；2 = 真余额不足；1 = 别的毛病
         if res["classify"] in {"OK", "OTHER_CHANNEL_QUOTA"}:
             return 0
         if res["classify"] in {"REAL_QUOTA_BLOCK", "AUTH_ERROR"}:
@@ -366,7 +383,8 @@ def main() -> int:
         codes.add(report["last_task"].get("classify", "UNKNOWN"))
     if codes & {"REAL_QUOTA_BLOCK", "AUTH_ERROR"}:
         return 2
-    if codes & {"MODEL_NOT_CONFIGURED", "MODEL_UNAVAILABLE", "UNKNOWN"}:
+    if codes & {"MODEL_NOT_CONFIGURED", "MODEL_UNAVAILABLE", "UNKNOWN", "ACCESS_DENIED",
+                "UPSTREAM_BUSINESS_ERROR", "NETWORK_BLOCKED"}:
         return 1
     return 0
 
