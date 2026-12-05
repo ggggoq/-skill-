@@ -1,7 +1,10 @@
 # 全流程（照做即可）
 
-一次交付 = 一个款号的全部组（通常 4 组）。每组 1 次模型调用，单价 US$0.373。
+一次交付 = 一个款号的全部组（通常 4 组）。每组 1 次模型调用，单价 **¥2.80**（¥0.28/秒 × 10 秒）。
 **任何一次额外调用都要先问主管**，不要自己重试。
+
+**模型只有一个：`minimax-h3-pro-768p`。** 没有自动回落、没有降级换档、不换别家。
+`common.load_config()` 读配置时就拦，`submit.py` 的 `model gate` → `exit 4`，无绕过参数。
 
 十步，其中 **第 2 步（参考体检）是代码级硬闸门**：它在 `submit.py` 里实现，
 不是写在文档里靠自觉——缺报告、有 BLOCK、素材改过没重跑，三种都直接 `exit 3`。
@@ -21,6 +24,12 @@ python scripts/init_project.py --root "<项目目录>" --venv --install
 | ffmpeg | `KLING_FFMPEG` 有值，或 `<项目>/tools/ffmpeg.exe` 存在 |
 | API Key | `AIMAXHUG_API_KEY` 环境变量 或 `<项目>/.env` |
 | 姿态模型 | `<项目>/models/pose_landmarker_lite.task`（骨架分镜用；没有就只能走 `--fixed` 之外的手工路线） |
+| 模型 | 只能是 `minimax-h3-pro-768p`；`sku.config.json` 里写别的会被 `load_config()` 直接终止 |
+| 余额 | 提交前想确认，跑 `python scripts/balance_check.py --sku <款号> --last-task`（只读、0 元） |
+
+**余额相关只有一条判定规则**：`402 + quota_error` 且报文里的模型是 minimax，才是 minimax 没钱。
+别的通道（Seedance / omni / veo…）报出来的余额数字与 minimax 无关。
+**不要用 `duration=999` 探针**——它按别的通道计价，还会在 flat 计费渠道上真建单扣费。
 
 ---
 

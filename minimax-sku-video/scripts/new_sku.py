@@ -178,10 +178,11 @@ def main() -> int:
         "schema": "minimax-sku/1",
         "sku": sku,
         "batch": args.batch,
-        "model": "minimax-h3-pro-768p",
+        # 模型硬锁：只从 common 取，不许在这里写别的名字
+        "model": common.FIXED_MODEL,
         "duration": 10,
         "ratio": "9:16",
-        "price_per_call_usd": 0.373,
+        "price_per_call_cny": round(common.PRICE_PER_SECOND_CNY * common.DURATION, 2),
         "common_outfit": "TODO 四组共用的服装描述（各组可用 outfit 覆盖）",
         "groups": cfg_groups,
     }

@@ -6,7 +6,7 @@
 
 | 技能 | 说明 |
 |---|---|
-| [minimax-sku-video](minimax-sku-video/) | 服装「图生视频」批量交付流水线：一个款号 → N 组 10 秒竖屏成片。十步流程，第 2 步是强制参考体检（代码级硬闸门），含提示词闸门、两阶段提交、收口质检 |
+| [minimax-sku-video](minimax-sku-video/) | 服装「图生视频」批量交付流水线：一个款号 → N 组 10 秒竖屏成片。十步流程，第 2 步是强制参考体检（代码级硬闸门）；模型锁死为 `minimax-h3-pro-768p`（写别的直接 exit 4，无回落）；含只读余额体检 `balance_check.py`、提示词闸门、两阶段提交、收口质检 |
 | [markitdown-skill](markitdown-skill/) | 用 MarkItDown 把 PDF / Word / PPT / Excel 等文档转成 Markdown |
 | [totorosir-workbuddy-checkin](totorosir-workbuddy-checkin/) | WorkBuddy「Buddy 加油站」每日签到 + 派猫猫旅行，跨平台三通道 |
 | [workdaddy-credit-expiry](workdaddy-credit-expiry/) | 给 WorkDaddy 面板加「积分到期明细」按钮，按到期日合并展示各账号积分到期；附命令行导出脚本。支持 Windows / macOS |

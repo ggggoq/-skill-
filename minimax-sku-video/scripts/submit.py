@@ -153,6 +153,41 @@ def preflight(root: Path, cfg: dict, sku: str, ver: str) -> list[str]:
     return errs
 
 
+def model_gate(root: Path, cfg: dict, sku: str) -> list[str]:
+    """闸门 -1：模型锁定（先于参考体检，先于任何上传）。
+
+    为什么要单独一道：平台清单里有 4 档 minimax + Seedance / omni / veo / grok / muse
+    一堆别的模型。「本款能用哪个」必须由代码决定，不能由配置文本或谁的口头决定。
+    这里逐份扫本款的 manifests / previews / approvals，只要有一处 model 不是
+    FIXED_MODEL 就拦——因为 stage-a 冻结的是 manifest，stage-b 认的是 preview 的
+    冻结哈希，任何一处漂移都会让成片口径变掉。
+    """
+    from common import FIXED_MODEL
+    errs: list[str] = []
+    got = cfg.get("model", FIXED_MODEL)
+    if got != FIXED_MODEL:
+        errs.append(f"config model={got!r} (only {FIXED_MODEL} allowed)")
+
+    layers = [("manifests", root / ".minimax_bridge" / "manifests" / sku),
+              ("previews", root / ".minimax_bridge" / "previews" / sku),
+              ("approvals", root / "_check" / sku / "approvals")]
+    for label, d in layers:
+        if not d.is_dir():
+            continue
+        for p in sorted(d.glob("*.json")):
+            try:
+                data = json.loads(p.read_text(encoding="utf-8-sig"))
+            except ValueError:
+                errs.append(f"{label}/{p.name}: unreadable json")
+                continue
+            m = data.get("model")
+            if m is None:
+                continue          # approvals 里有些件本来不带 model
+            if m != FIXED_MODEL:
+                errs.append(f"{label}/{p.name}: model={m!r} (only {FIXED_MODEL} allowed)")
+    return errs
+
+
 def ref_gate(root: Path, sku: str) -> tuple[list[str], list[dict], Path | None]:
     """付款前的参考体检闸门（款级，一票否决）。
 
@@ -228,6 +263,25 @@ def main() -> int:
     root = common.find_project(args.project)
     common.ensure_engine(root)
 
+    # ---- 闸门 -1：模型锁定（最便宜、最早；不合格连配置都还没读就停）
+    print("=== model lock ===")
+    try:
+        cfg = common.load_config(root, args.sku)   # load_config 内部硬校验 model
+    except SystemExit as exc:                      # 配置里写了别的模型
+        print(f"  [BLOCK] {exc}")
+        print(f"\nmodel gate FAILED - only {common.FIXED_MODEL} is allowed in this project.")
+        print("  no fallback, no downgrade, no other vendor. fix the file above and rerun.")
+        return 4
+    m_errs = model_gate(root, cfg, args.sku)
+    if m_errs:
+        for e in m_errs:
+            print(f"  [BLOCK] {e}")
+        print(f"\nmodel gate FAILED - only {common.FIXED_MODEL} is allowed in this project.")
+        print("  no fallback, no downgrade, no other vendor. fix the file(s) above and rerun.")
+        return 4
+    print(f"  OK  {common.FIXED_MODEL}  (CNY {common.PRICE_PER_SECOND_CNY}/s, "
+          f"{common.DURATION}s = CNY {common.PRICE_PER_SECOND_CNY * common.DURATION:.2f}/video)")
+
     # ---- 闸门 0：参考体检（款级，先于一切上传与建单）
     ref_override = None
     print("=== ref audit gate ===")
@@ -286,7 +340,6 @@ def main() -> int:
     gate_file.write_text(json.dumps(gate_record, ensure_ascii=False, indent=2) + "\n",
                          encoding="utf-8")
 
-    cfg = common.load_config(root, args.sku)
     versions = args.versions or [g["version"] for g in cfg["groups"]]
     approval_text = args.approval_text or (
         f"{datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')} 主管授权：{args.sku} "

@@ -93,3 +93,29 @@
 **现象**：`[BLOCK] ref audit report is stale: materials changed after it (...)`。
 **真因**：补了素材 / 换了参考，但没重跑体检，拿的是旧结论。
 **处置**：重跑 `ref_audit.py --sku <款号>`。这是设计如此——闸门用 `material_mtime_max` 跟素材最新时间比，任何一次素材改动都会让旧报告失效。
+
+## 16. 看到「余额不足」就给 minimax 充值（2026-12-05 真实误判）
+
+**现象**：同事报「minimax 没有余额，得换 Seedance」，附一条 402：
+`{"error":{"message":"余额不足，本次模型 Seedance-2.0-pro 所需 ¥899.10，当前余额 ¥762.71766","type":"quota_error"}}`。
+**真因**：这条 402 是 **Seedance 通道**报的，那个余额是 Seedance 账户的钱，与 minimax 无关。
+他用来"查余额"的 `duration=999` 探针本身也站不住：minimax 会先撞上游时长校验回 400/502，
+永远拿不到 402；而在 flat 计费渠道上，999 秒会被服务端回落成 4 秒**真的建单**——那次扣了 ¥3.50。
+**处置**：
+```bash
+python scripts/balance_check.py --sku <款号> --last-task   # 只读：模型在线 + 最近任务 200
+python scripts/balance_check.py --classify err.json        # 判这条报错到底是谁的账
+```
+- `OTHER_CHANNEL_QUOTA` → 别充 minimax，这条跟它没关系
+- `UPSTREAM_BUSINESS_ERROR`（「来源都不支持 999 秒」）→ 是参数问题，不是钱
+- `REAL_QUOTA_BLOCK`（402 + minimax 模型）→ 才是真的没钱，充值
+**永久禁用** `duration=999` 探针。平台没有公开余额查询接口（`/v1/aimax/balance` 是管理端，用 `sk-` key 返回 401），
+唯一安全的两个信号就是「模型清单 GET」和「已有任务 GET」。
+
+## 17. 出片不理想就想换模型试
+
+**现象**：「这次用 2k 档看看」「Seedance 便宜，换它出」。
+**真因**：换模型 = 换口径（分辨率、画幅、时长计费、参考片支持全变），成片不能进同一批交付；
+而且平台里 `seedance2-0-pro-2`、`seedance-2.0-720p-3` 等已被下架，报 `502 model is unpublished`。
+**处置**：本项目唯一模型是 `minimax-h3-pro-768p`。`load_config()` 会直接终止，`submit.py` 的
+`model gate` 会 `exit 4`，**没有绕过参数**。出片不对要修的是参考片、窗口、提示词与骨架分镜，不是模型。

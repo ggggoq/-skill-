@@ -42,3 +42,11 @@ submit.py，是代码硬拦，不是提醒。
 
 版本：minimax-sku-video · 模型 minimax-h3-pro-768p · 10s / 9:16 / 768x1344 / 24fps
 仓库：https://github.com/ggggoq/-skill-
+
+【2026-12-05 起的两条硬规矩】
+  1. 模型只有一个：minimax-h3-pro-768p（0.28 元/秒，10 秒一条 = 2.80 元）。
+     sku.config.json、manifests、previews、approvals 里写了别的模型，
+     submit.py 直接 exit 4；没有自动回落、没有降级换档、没有绕过参数。
+  2. 余额别乱查：用 scripts/balance_check.py（只读、0 元）。
+     禁止 duration=999 探针——它按别的通道计价，还会在 flat 计费渠道上真建单扣费。
+     看到「余额不足」先分清是哪个通道的账：只有 402 + quota_error 且模型是 minimax 才是真没钱。

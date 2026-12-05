@@ -16,6 +16,50 @@ from pathlib import Path
 MARKER = ".minimax_sku_project.json"
 ENGINE = Path(__file__).resolve().parent.parent / "assets" / "engine"
 
+# ---------------------------------------------------------------- 模型硬锁
+# 主管 2026-11-09 / 2026-12-05 硬规则：本项目只允许 minimax-h3-pro-768p。
+# 平台清单里 minimax 还有 h3-768p / h3-2k / h3-pro-2k 三档，以及 Seedance / omni /
+# veo / grok / muse 等一大堆别的模型——**全部禁止**，不做自动回落、不做降级换档。
+# 任何脚本想写 model 字段，必须从这里取值，不许读配置里的自由文本。
+FIXED_MODEL = "minimax-h3-pro-768p"
+FIXED_MODEL_PREFIX = "minimax"          # 只认 minimax 系；下面两档仅用于“说出了名字但不是本项目档位”的报错措辞
+KNOWN_MINIMAX_MODELS = ("minimax-h3-768p", "minimax-h3-2k",
+                        "minimax-h3-pro-768p", "minimax-h3-pro-2k")
+PRICE_PER_SECOND_CNY = 0.28             # 2026-12-05 GET /v1/videos/models 实测
+DURATION = 10
+RATIO = "9:16"
+
+
+def require_fixed_model(cfg: dict, sku: str, source: str = "sku.config.json") -> str:
+    """款配置的 model 必须是 FIXED_MODEL，否则直接停。
+
+    历史教训：`build_pack.py` 原先直接抄 `cfg["model"]`，谁把配置改成 2k 档就跟着改，
+    直到 stage-a 才被 `submit_url_mode` 用 "manifest must use fixed model" 挡回来——
+    报错难懂、且要重跑整条链。这里提前到读配置的那一刻，并把出路写清楚。
+    """
+    got = cfg.get("model", FIXED_MODEL)
+    if got == FIXED_MODEL:
+        return got
+    hint = ""
+    if got in KNOWN_MINIMAX_MODELS:
+        hint = f"（{got} 是 minimax 另一档，但本项目只允许 {FIXED_MODEL}）"
+    elif isinstance(got, str) and got.lower().startswith(FIXED_MODEL_PREFIX):
+        hint = "（像 minimax 但模型名不对，平台无此档）"
+    else:
+        hint = "（非 minimax 系模型，本项目一律禁止）"
+    raise SystemExit(
+        f"[模型锁定] {sku} 的 {source} 里 model={got!r}，不允许。{hint}\n"
+        f"  唯一允许的模型：{FIXED_MODEL}（¥{PRICE_PER_SECOND_CNY}/秒，"
+        f"{DURATION} 秒 = ¥{PRICE_PER_SECOND_CNY * DURATION:.2f}）\n"
+        f"  修法：把 {config_path(Path('.'), sku) if sku else 'sku.config.json'} 里的 "
+        f"\"model\" 改成 \"{FIXED_MODEL}\"，然后重跑。\n"
+        f"  不要改模型试错、不要换 Seedance / omni / veo 出片——那不属于本项目交付口径。"
+    )
+
+
+def model_of_manifest(data: dict) -> str:
+    return str(data.get("model", ""))
+
 
 # ---------------------------------------------------------------- 项目定位
 def find_project(explicit: str | os.PathLike | None = None) -> Path:
@@ -62,7 +106,11 @@ def load_config(root: Path, sku: str) -> dict:
     if not p.is_file():
         raise SystemExit(f"缺款配置：{p}\n先跑 scripts/new_sku.py --sku {sku} 生成模板。")
     # utf-8-sig：新同事常用记事本 / PowerShell Set-Content 改配置，会带 BOM
-    return json.loads(p.read_text(encoding="utf-8-sig"))
+    cfg = json.loads(p.read_text(encoding="utf-8-sig"))
+    # 模型硬锁：所有脚本都从这里读配置，所以在这里拦一次等于全流程拦死。
+    require_fixed_model(cfg, sku)
+    cfg["model"] = FIXED_MODEL   # 即使配置里没写 model，也补成唯一允许值
+    return cfg
 
 
 def save_config(root: Path, sku: str, cfg: dict) -> None:

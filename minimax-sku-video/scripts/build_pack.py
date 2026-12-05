@@ -100,7 +100,7 @@ def main() -> int:
         manifest = {
             "schema_version": 1,
             "sku": args.sku, "version": ver, "group_number": g,
-            "model": cfg["model"], "duration": int(cfg["duration"]), "ratio": cfg["ratio"],
+            "model": common.FIXED_MODEL, "duration": int(cfg["duration"]), "ratio": cfg["ratio"],
             "prompt_file": f".minimax_bridge/prompts/{args.sku}/{ver}.txt",
             "images": {
                 "model_image": f"{base}/scene_front.jpg",

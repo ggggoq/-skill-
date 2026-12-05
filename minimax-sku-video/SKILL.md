@@ -19,7 +19,12 @@ agent_created: true
 ## 铁律（违反任何一条都会烧钱或返工）
 
 1. **款号先核实**。素材盘里没有就是没有，列相近款号让主管选，不改数字。
-2. **花钱前要授权**。一次 US$0.373，失败不退、`no_retry`。`submit.py` 建单必须带
+1b. **模型只有一个**：`minimax-h3-pro-768p`。平台里 minimax 还有 `h3-768p / h3-2k / h3-pro-2k`
+   三档，以及 Seedance / omni / veo / grok / muse 等别家模型，**全部禁止**；
+   不做自动回落、不做降级换档、不"换个模型试试"。
+   `common.load_config()` 读配置时就会拦（写别的模型直接停），`submit.py` 另有一道
+   `model gate`（`exit 4`）扫 manifests / previews / approvals。改模型解决不了任何问题。
+2. **花钱前要授权**。一次 **¥2.80**（¥0.28/秒 × 10 秒，2026-12-05 实测），失败不退、`no_retry`。`submit.py` 建单必须带
    `--i-have-supervisor-approval`。重出前先说明「病根 + 修法 + 花费」，让主管选。
 3. **Stage A 免费、Stage B 扣费**。上传与请求体冻结可反复；建单只有一次机会。
    ~20 s 报错拿不到 task_id 时用 `--mode curl` 重发同一份 body，**不要换版本号**。
@@ -32,6 +37,10 @@ agent_created: true
 9. **参考先体检，且这是硬闸门**。`ref_audit.py` 出 BLOCK 就不许提交；跨款共用同一条参考必须在报告里点名——
    这是「不同款成片动作却一模一样」的头号原因，光改提示词救不回来。
    **`submit.py` 已把它实现在代码里**（缺报告/有 BLOCK/素材改过没重跑 → `exit 3`），不要绕过。
+10. **看到「余额不足」先分清是谁的账**。只有 **402 + `quota_error` 且报文里是 minimax 模型**
+   才算 minimax 没钱；Seedance 报出来的余额数字与 minimax 无关。
+   查询余额只能用 `balance_check.py`（只发 GET），**禁止用 `duration=999` 探针**——
+    它撞的是别的通道，还会在 flat 计费渠道上真建单（2026-12-05 因此扣了 ¥3.50）。
 
 ## 更新到最新（仓库分发）
 
@@ -59,9 +68,11 @@ python scripts/init_project.py --root "<项目目录>" --venv --install
 
 ## 每接一款：十步
 
+开工前 `submit.py` 会先过**闸门 -1（模型锁定）**，见下文「闸门 -1」一节；它不算在十步里，但每次提交都会跑。
+
 | 步 | 命令 | 产出 / 闸门 |
 |---|---|---|
-| 1 | `new_sku.py --sku <款号>` | 拷素材、探真实时长、扫活动度、建交付目录、生成 `_check/<款号>/sku.config.json` |
+| 1 | `new_sku.py --sku <款号>` | 拷素材、探真实时长、扫活动度、建交付目录、生成 `_check/<款号>/sku.config.json`（`model` 已写死） |
 | 2 | **`ref_audit.py --sku <款号>`** | **闸门 0（强制，0 元）**：参考是否重复、动作类型够不够、反面图有没有复制、有没有跨款共用。落 `_check/<款号>/ref_audit/report.json`；**出 BLOCK 不许进第 3 步**。姿态环境自动探测项目 `.venv`，不传 `--pose-python` 也行 |
 | 3 | 填配置 | `girl / outfit / setting / setting_short / neg / sound / beats / back_crop` |
 | 4 | `skeleton.py --sku <款号>` | 8 格骨架；畸形就 `--probe` 找干净帧 + `--fixed 组:秒` |
@@ -83,6 +94,40 @@ python scripts/init_project.py --root "<项目目录>" --venv --install
 3. 报告过期 → `01_素材库/<款号>` 里有文件比报告新（说明换了素材没重跑）
 
 唯一放行方式：`--ignore-ref-audit "<主管原话>"`。原话与被拦项写进审批件 `_check/<款号>/approvals/*.json` 与 `_check/<款号>/ref_audit/gate.json`，事后可查。**不要为了跑通去改脚本，也不要删 report.json 糊弄——闸门只会报「没跑体检」。**
+
+### 闸门 -1：模型锁定（没有放行口子）
+
+`common.load_config()` 读到 `model` 不等于 `minimax-h3-pro-768p` 就直接终止；`submit.py` 的 `model gate` 再扫一遍
+`manifests / previews / approvals`，任一处漂移 → `exit 4`。**没有 `--ignore` 参数，也没有降级分支。**
+
+| 情况 | 结果 |
+|---|---|
+| 配置写 `minimax-h3-2k` / `minimax-h3-768p` / `minimax-h3-pro-2k` | `exit 4`，提示「是 minimax 另一档，但只允许 pro-768p」 |
+| 配置或旧 manifest 写 `Seedance-*` / `omni` / `veo` / `grok` / `muse` | `exit 4`，提示「非 minimax 系，一律禁止」 |
+| 全部一致 | 打印 `OK minimax-h3-pro-768p (CNY 0.28/s, 10s = CNY 2.80/video)` 后继续 |
+
+改模型不是解决问题的办法：会出现「报余额不足」「报模型未配置」「画幅不对」这些症状，
+但换模型只会让成片脱离本项目的交付口径，而且平台里那些模型大多已下架（`502 model is unpublished`）。
+
+## 余额 / 可用性体检（只读，0 元）
+
+```bash
+python scripts/balance_check.py --sku <款号> --last-task      # 平台注册 + 最近任务探活
+python scripts/balance_check.py --classify err.json           # 别人发来的报错，判到底是不是余额
+```
+
+| 结论 | 含义 | 怎么办 |
+|---|---|---|
+| `OK` | 模型在线、任务查询 200 → 余额门槛**没有**拦你 | 去查别的原因（路径、模型名、时长、参考片） |
+| `REAL_QUOTA_BLOCK` | 402 + `quota_error` 且报文里是 minimax | 充值；换 key 无用 |
+| `OTHER_CHANNEL_QUOTA` | 402 但模型是 Seedance / omni 等 | **与 minimax 无关**，别拿那个数字下结论 |
+| `UPSTREAM_BUSINESS_ERROR` | 400/502，报「来源都不支持 N 秒」「渠道错误」 | 不是钱的问题，改参数 |
+| `MODEL_NOT_CONFIGURED` | 「模型未在任何渠道中配置」 | 模型名写错，别换模型 |
+
+退出码：`0` minimax 没毛病 / `2` 真余额不足或密钥被拒 / `1` 别的毛病。
+
+**两条红线**：本脚本只发 GET，任何参数都不发；`duration=999` 探针永久禁用——
+它按别的通道计价、还会在 flat 计费渠道上真建单。
 
 ## 参考体检（第 2 步，0 元，强制）
 
@@ -107,10 +152,11 @@ python scripts/ref_audit.py --sku <款号>
 | `scripts/init_project.py` | 一键建项目骨架 + 装引擎 + 自检 |
 | `scripts/new_sku.py` | 一键接款：拷素材、体检、活动度、配置模板、交付目录 |
 | `scripts/ref_audit.py` | **参考体检（第 2 步，强制）**：四条参考是不是同一条、动作类型够不够、反面图有没有复制、有没有跨款共用 |
+| `scripts/balance_check.py` | **余额/可用性体检（只读，0 元）**：模型是否在线与单价、最近任务探活、把报错原文判成 8 类结论；不发任何 POST |
 | `scripts/skeleton.py` | 8 格骨架分镜（检测版 / 固定帧版 / 候选探针） |
 | `scripts/build_pack.py` | 四图 + 参考切片 + manifest |
 | `scripts/make_prompts.py` | 按模板渲染提示词并跑规则检查 |
-| `scripts/submit.py` | **含闸门 0**：先卡参考体检，再走 Stage A / Stage B / curl 兜底 |
+| `scripts/submit.py` | **含闸门 -1（模型锁定）与闸门 0**：先卡模型，再卡参考体检，再走 Stage A / Stage B / curl 兜底 |
 | `scripts/poll.py` | 轮询任务 + 下载原片 |
 | `scripts/finalize.py` | 裁 240 帧 + 换同窗口参考原声 |
 | `scripts/qc.py` | 三道质检 + 证据图 + 交付清单 |
